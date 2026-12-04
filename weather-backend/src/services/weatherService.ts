@@ -3,43 +3,89 @@ import type { WeatherData, GeocodingResponse, HourlyForecast, DailyForecast } fr
 import { getConditionDescription } from '../utils/wmoCodes.js';
 import { weatherCache } from '../config/cache.js';
 
-const GEOCODING_API = 'https://geocoding-api.open-meteo.com/v1/search';
-const FORECAST_API = 'https://api.open-meteo.com/v1/forecast';
+const PUBLIC_GEOCODING_API = 'https://geocoding-api.open-meteo.com/v1/search';
+const CUSTOMER_GEOCODING_API = 'https://customer-geocoding-api.open-meteo.com/v1/search';
+const PUBLIC_FORECAST_API = 'https://api.open-meteo.com/v1/forecast';
+const CUSTOMER_FORECAST_API = 'https://customer-api.open-meteo.com/v1/forecast';
 
 const HTTP_HEADERS = {
   'User-Agent': 'ClimaApp-BFF/1.0 (https://github.com/LSCAlbion/ClimaApp)',
   'Accept-Encoding': 'gzip,deflate,compress',
 };
 
-function transformForecastData(hourly: any, daily: any): { hourly: HourlyForecast[]; daily: DailyForecast[] } {
-  const currentHourIndex = hourly.time.findIndex((t: string) => {
-    const itemDate = new Date(t);
-    const now = new Date();
-    return itemDate >= now;
-  });
+export class AppError extends Error {
+  public readonly statusCode: number;
+
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = 'AppError';
+    this.statusCode = statusCode;
+  }
+}
+
+function getOpenMeteoConfig() {
+  const apiKey = process.env.OPEN_METEO_API_KEY?.trim();
+  return {
+    apiKey: apiKey || undefined,
+    geocodingUrl: apiKey ? CUSTOMER_GEOCODING_API : PUBLIC_GEOCODING_API,
+    forecastUrl: apiKey ? CUSTOMER_FORECAST_API : PUBLIC_FORECAST_API,
+  };
+}
+
+async function fetchOpenMeteo<T>(
+  url: string,
+  params: Record<string, unknown>,
+  apiKey?: string
+): Promise<T> {
+  try {
+    const requestParams = apiKey ? { ...params, apikey: apiKey } : params;
+    const response = await axios.get<T>(url, {
+      headers: HTTP_HEADERS,
+      params: requestParams,
+    });
+    return response.data;
+  } catch (err: unknown) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status === 429) {
+      throw new AppError(
+        'Limite de requisições excedido na API meteorológica. Tente novamente em instantes.',
+        429
+      );
+    }
+    throw new AppError('Falha ao consultar o serviço meteorológico externo.', 502);
+  }
+}
+
+function transformForecastData(
+  hourly: any,
+  daily: any,
+  currentTime?: string
+): { hourly: HourlyForecast[]; daily: DailyForecast[] } {
+  const currentHourIndex = currentTime
+    ? hourly.time.findIndex((t: string) => t >= currentTime)
+    : 0;
 
   const startIndex = currentHourIndex === -1 ? 0 : currentHourIndex;
   const nextHours = hourly.time.slice(startIndex, startIndex + 6);
 
   const transformedHourly: HourlyForecast[] = nextHours.map((timeStr: string, idx: number) => {
     const realIndex = startIndex + idx;
-    const date = new Date(timeStr);
-    const formattedTime = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
     return {
-      time: formattedTime,
+      time: timeStr.slice(11, 16),
       temp: hourly.temperature_2m[realIndex],
       conditionCode: hourly.weather_code[realIndex],
     };
   });
 
   const transformedDaily: DailyForecast[] = daily.time.slice(0, 5).map((dateStr: string, idx: number) => {
-    const date = new Date(dateStr + 'T00:00:00');
-    const dayName = idx === 0 
-      ? 'Hoje' 
-      : idx === 1 
-      ? 'Amanhã' 
-      : date.toLocaleDateString('pt-BR', { weekday: 'long' });
+    const date = new Date(`${dateStr}T12:00:00Z`);
+    const dayName =
+      idx === 0
+        ? 'Hoje'
+        : idx === 1
+        ? 'Amanhã'
+        : date.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'UTC' });
 
     const formattedDay = dayName.charAt(0).toUpperCase() + dayName.slice(1);
     const code = daily.weather_code[idx];
@@ -59,6 +105,49 @@ function transformForecastData(hourly: any, daily: any): { hourly: HourlyForecas
   };
 }
 
+async function fetchForecastAndBuildWeather(
+  city: string,
+  country: string,
+  latitude: number,
+  longitude: number
+): Promise<WeatherData> {
+  const { forecastUrl, apiKey } = getOpenMeteoConfig();
+
+  const weatherData = await fetchOpenMeteo<any>(
+    forecastUrl,
+    {
+      latitude,
+      longitude,
+      current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m',
+      hourly: 'temperature_2m,weather_code',
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min',
+      timezone: 'auto',
+      forecast_days: 6,
+    },
+    apiKey
+  );
+
+  const { current, hourly, daily } = weatherData;
+  const { hourly: transformedHourly, daily: transformedDaily } = transformForecastData(
+    hourly,
+    daily,
+    current.time
+  );
+
+  return {
+    city,
+    country,
+    temperature: current.temperature_2m,
+    feelsLike: current.apparent_temperature,
+    humidity: current.relative_humidity_2m,
+    windSpeed: current.wind_speed_10m,
+    condition: getConditionDescription(current.weather_code),
+    conditionCode: current.weather_code,
+    hourly: transformedHourly,
+    daily: transformedDaily,
+  };
+}
+
 export async function getWeatherData(cityName: string): Promise<WeatherData> {
   const normalizedCity = cityName.trim().toLowerCase();
   const cacheKey = `weather:city:${normalizedCity}`;
@@ -71,68 +160,32 @@ export async function getWeatherData(cityName: string): Promise<WeatherData> {
 
   console.log(`🌐 [Cache MISS] Consultando Open-Meteo para cidade: "${cityName}"`);
 
-  let geoResponse;
-  try {
-    geoResponse = await axios.get<GeocodingResponse>(GEOCODING_API, {
-      headers: HTTP_HEADERS,
-      params: {
-        name: cityName,
-        count: 1,
-        language: 'pt',
-        format: 'json',
-      },
-    });
-  } catch (err: any) {
-    if (err.response?.status === 429) {
-      throw new Error('Limite de requisições excedido na API meteorológica. Tente novamente em instantes.');
-    }
-    throw err;
-  }
+  const { geocodingUrl, apiKey } = getOpenMeteoConfig();
+  const geoData = await fetchOpenMeteo<GeocodingResponse>(
+    geocodingUrl,
+    {
+      name: cityName,
+      count: 1,
+      language: 'pt',
+      format: 'json',
+    },
+    apiKey
+  );
 
-  const location = geoResponse.data.results?.[0];
+  const location = geoData.results?.[0];
 
   if (!location) {
-    throw new Error(`Cidade "${cityName}" não encontrada.`);
+    throw new AppError(`Cidade "${cityName}" não encontrada.`, 404);
   }
 
   const { latitude, longitude, name: resolvedCity, country_code: country } = location;
 
-  let weatherResponse;
-  try {
-    weatherResponse = await axios.get(FORECAST_API, {
-      headers: HTTP_HEADERS,
-      params: {
-        latitude,
-        longitude,
-        current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m',
-        hourly: 'temperature_2m,weather_code',
-        daily: 'weather_code,temperature_2m_max,temperature_2m_min',
-        timezone: 'auto',
-        forecast_days: 6,
-      },
-    });
-  } catch (err: any) {
-    if (err.response?.status === 429) {
-      throw new Error('Limite de requisições excedido na API meteorológica. Tente novamente em instantes.');
-    }
-    throw err;
-  }
-
-  const { current, hourly, daily } = weatherResponse.data;
-  const { hourly: transformedHourly, daily: transformedDaily } = transformForecastData(hourly, daily);
-
-  const weatherResult: WeatherData = {
-    city: resolvedCity,
-    country: country.toUpperCase(),
-    temperature: current.temperature_2m,
-    feelsLike: current.apparent_temperature,
-    humidity: current.relative_humidity_2m,
-    windSpeed: current.wind_speed_10m,
-    condition: getConditionDescription(current.weather_code),
-    conditionCode: current.weather_code,
-    hourly: transformedHourly,
-    daily: transformedDaily,
-  };
+  const weatherResult = await fetchForecastAndBuildWeather(
+    resolvedCity,
+    country?.toUpperCase() || 'N/A',
+    latitude,
+    longitude
+  );
 
   weatherCache.set(cacheKey, weatherResult);
   return weatherResult;
@@ -151,42 +204,12 @@ export async function getWeatherDataByCoords(latitude: number, longitude: number
 
   console.log(`🌐 [Cache MISS] Consultando Open-Meteo para coordenadas: ${roundedLat}, ${roundedLon}`);
 
-  let weatherResponse;
-  try {
-    weatherResponse = await axios.get(FORECAST_API, {
-      headers: HTTP_HEADERS,
-      params: {
-        latitude,
-        longitude,
-        current: 'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m',
-        hourly: 'temperature_2m,weather_code',
-        daily: 'weather_code,temperature_2m_max,temperature_2m_min',
-        timezone: 'auto',
-        forecast_days: 6,
-      },
-    });
-  } catch (err: any) {
-    if (err.response?.status === 429) {
-      throw new Error('Limite de requisições excedido na API meteorológica. Tente novamente em instantes.');
-    }
-    throw err;
-  }
-
-  const { current, hourly, daily } = weatherResponse.data;
-  const { hourly: transformedHourly, daily: transformedDaily } = transformForecastData(hourly, daily);
-
-  const weatherResult: WeatherData = {
-    city: 'Sua Localização',
-    country: 'GPS',
-    temperature: current.temperature_2m,
-    feelsLike: current.apparent_temperature,
-    humidity: current.relative_humidity_2m,
-    windSpeed: current.wind_speed_10m,
-    condition: getConditionDescription(current.weather_code),
-    conditionCode: current.weather_code,
-    hourly: transformedHourly,
-    daily: transformedDaily,
-  };
+  const weatherResult = await fetchForecastAndBuildWeather(
+    'Sua Localização',
+    'GPS',
+    latitude,
+    longitude
+  );
 
   weatherCache.set(cacheKey, weatherResult);
   return weatherResult;

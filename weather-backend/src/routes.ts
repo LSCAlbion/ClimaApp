@@ -17,19 +17,19 @@ export const routes = Router();
  *         schema:
  *           type: string
  *         required: false
- *         description: Nome da cidade pesquisada (ex: Anápolis, Goiânia, Tokyo)
+ *         description: "Nome da cidade pesquisada (ex: Anápolis, Goiânia, Tokyo)"
  *       - in: query
  *         name: lat
  *         schema:
  *           type: number
  *         required: false
- *         description: Latitude geográfica (ex: -16.32)
+ *         description: "Latitude geográfica (ex: -16.32)"
  *       - in: query
  *         name: lon
  *         schema:
  *           type: number
  *         required: false
- *         description: Longitude geográfica (ex: -48.95)
+ *         description: "Longitude geográfica (ex: -48.95)"
  *     responses:
  *       200:
  *         description: Dados meteorológicos obtidos com sucesso.

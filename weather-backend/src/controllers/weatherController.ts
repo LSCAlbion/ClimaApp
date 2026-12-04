@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getWeatherData, getWeatherDataByCoords } from '../services/weatherService.js';
+import { AppError, getWeatherData, getWeatherDataByCoords } from '../services/weatherService.js';
 
 export async function handleGetWeather(req: Request, res: Response): Promise<void> {
   const { city, lat, lon } = req.query;
@@ -27,8 +27,8 @@ export async function handleGetWeather(req: Request, res: Response): Promise<voi
 
     res.status(400).json({ error: 'Envie o parâmetro "city" ou as coordenadas "lat" e "lon".' });
   } catch (error) {
-    if (error instanceof Error) {
-      res.status(404).json({ error: error.message });
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ error: error.message });
       return;
     }
     res.status(500).json({ error: 'Erro interno no servidor ao processar o clima.' });

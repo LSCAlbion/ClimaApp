@@ -16,6 +16,7 @@ describe('GET /api/weather (Integration)', () => {
   const mockForecastApiResponse = {
     data: {
       current: {
+        time: '2026-08-21T14:15',
         temperature_2m: 25.0,
         apparent_temperature: 26.0,
         relative_humidity_2m: 60,
@@ -24,8 +25,8 @@ describe('GET /api/weather (Integration)', () => {
       },
       hourly: {
         time: [
-          new Date(Date.now() + 3600000).toISOString(),
-          new Date(Date.now() + 7200000).toISOString(),
+          '2026-08-21T15:00',
+          '2026-08-21T16:00',
         ],
         temperature_2m: [24.0, 23.0],
         weather_code: [1, 2],
@@ -99,6 +100,20 @@ describe('GET /api/weather (Integration)', () => {
     expect(response.body).toHaveProperty(
       'error',
       'Cidade "CidadeFantasma123" não encontrada.'
+    );
+  });
+
+  it('deve retornar status 429 quando a API externa atingir o limite de requisições', async () => {
+    mockedAxios.get.mockRejectedValueOnce({
+      response: { status: 429 },
+    });
+
+    const response = await request(app).get('/api/weather?city=Anápolis');
+
+    expect(response.status).toBe(429);
+    expect(response.body).toHaveProperty(
+      'error',
+      'Limite de requisições excedido na API meteorológica. Tente novamente em instantes.'
     );
   });
 

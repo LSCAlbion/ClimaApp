@@ -13,6 +13,10 @@ const options: swaggerJsdoc.Options = {
         url: 'http://localhost:3333',
         description: 'Servidor Local de Desenvolvimento',
       },
+      {
+        url: 'https://climaapp-5es2.onrender.com',
+        description: 'Servidor de Produção (Render)',
+      },
     ],
     components: {
       schemas: {
@@ -64,7 +68,7 @@ const options: swaggerJsdoc.Options = {
       },
     },
   },
-  apis: ['./src/routes.ts', './src/app.ts'],
+  apis: ['./src/routes.ts', './src/app.ts', './dist/routes.js', './dist/app.js'],
 };
 
 export const swaggerSpec = swaggerJsdoc(options);

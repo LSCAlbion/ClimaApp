@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import axios from 'axios';
-import { getWeatherData, getWeatherDataByCoords } from './weatherService.js';
+import { AppError, getWeatherData, getWeatherDataByCoords } from './weatherService.js';
 import { weatherCache } from '../config/cache.js';
 
 vi.mock('axios');
@@ -15,6 +15,7 @@ describe('WeatherService', () => {
   const mockForecastApiResponse = {
     data: {
       current: {
+        time: '2026-08-21T14:15',
         temperature_2m: 28.5,
         apparent_temperature: 29.0,
         relative_humidity_2m: 50,
@@ -23,11 +24,12 @@ describe('WeatherService', () => {
       },
       hourly: {
         time: [
-          new Date(Date.now() + 3600000).toISOString(),
-          new Date(Date.now() + 7200000).toISOString(),
+          '2026-08-21T14:00',
+          '2026-08-21T15:00',
+          '2026-08-21T16:00',
         ],
-        temperature_2m: [28.0, 27.5],
-        weather_code: [0, 1],
+        temperature_2m: [27.0, 28.0, 27.5],
+        weather_code: [0, 0, 1],
       },
       daily: {
         time: ['2026-08-21', '2026-08-22'],
@@ -62,6 +64,10 @@ describe('WeatherService', () => {
     expect(result.country).toBe('BR');
     expect(result.temperature).toBe(28.5);
     expect(result.condition).toBe('Céu Limpo');
+    expect(result.hourly).toEqual([
+      { time: '15:00', temp: 28.0, conditionCode: 0 },
+      { time: '16:00', temp: 27.5, conditionCode: 1 },
+    ]);
     expect(mockedAxios.get).toHaveBeenCalledTimes(2);
 
     const cached = weatherCache.get('weather:city:anápolis');
@@ -107,5 +113,18 @@ describe('WeatherService', () => {
     expect(result.country).toBe('GPS');
     expect(result.temperature).toBe(28.5);
     expect(mockedAxios.get).toHaveBeenCalledTimes(1); 
+  });
+
+  it('deve lançar AppError com status 429 quando a API externa retornar rate limit', async () => {
+    mockedAxios.get.mockRejectedValueOnce({
+      response: { status: 429 },
+    });
+
+    await expect(getWeatherData('Anápolis')).rejects.toMatchObject({
+      name: 'AppError',
+      statusCode: 429,
+      message: 'Limite de requisições excedido na API meteorológica. Tente novamente em instantes.',
+    });
+    expect(AppError).toBeDefined();
   });
 });
