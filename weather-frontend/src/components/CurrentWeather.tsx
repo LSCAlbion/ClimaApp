@@ -1,7 +1,7 @@
 import { Droplets, Wind, Thermometer } from 'lucide-react';
 import type { WeatherData } from '../types/weather';
 import { getWeatherIcon } from '../utils/weatherIcons';
-import { useUnit } from '../contexts/UnitContext';
+import { useUnit } from '../contexts/unitContextDefinition';
 
 interface CurrentWeatherProps {
   data: WeatherData;

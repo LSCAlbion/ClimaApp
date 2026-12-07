@@ -1,7 +1,7 @@
 import type { HourlyForecast as HourlyForecastType } from '../types/weather';
 import { getWeatherIcon } from '../utils/weatherIcons';
 import { Clock } from 'lucide-react';
-import { useUnit } from '../contexts/UnitContext';
+import { useUnit } from '../contexts/unitContextDefinition';
 
 interface HourlyForecastProps {
   items: HourlyForecastType[];

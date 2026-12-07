@@ -15,7 +15,7 @@ const STORAGE_KEY = '@climaApp:history';
 
 function WeatherAppContent() {
   const [weather, setWeather] = useState<WeatherData | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(navigator.geolocation));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>(() => {
     try {
@@ -58,8 +58,6 @@ function WeatherAppContent() {
 
   useEffect(() => {
     if (!navigator.geolocation) return;
-
-    setIsLoading(true);
 
     navigator.geolocation.getCurrentPosition(
       async (position) => {

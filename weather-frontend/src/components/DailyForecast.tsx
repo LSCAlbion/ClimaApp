@@ -1,7 +1,7 @@
 import type { DailyForecast as DailyForecastType } from '../types/weather';
 import { getWeatherIcon } from '../utils/weatherIcons';
 import { CalendarDays } from 'lucide-react';
-import { useUnit } from '../contexts/UnitContext';
+import { useUnit } from '../contexts/unitContextDefinition';
 
 interface DailyForecastProps {
   items: DailyForecastType[];

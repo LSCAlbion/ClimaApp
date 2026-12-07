@@ -62,5 +62,8 @@ jobs:
       - name: Instalar Dependências
         run: npm ci
 
+      - name: Executar Lint (ESLint)
+        run: npm run lint
+
       - name: Validar Build de Produção (Vite)
         run: npm run build

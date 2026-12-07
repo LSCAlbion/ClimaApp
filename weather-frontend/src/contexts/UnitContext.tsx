@@ -1,15 +1,7 @@
-import { createContext, useContext, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-
-export type TemperatureUnit = 'C' | 'F';
-
-interface UnitContextData {
-  unit: TemperatureUnit;
-  toggleUnit: () => void;
-  formatTemp: (celsiusTemp: number) => string;
-}
-
-const UnitContext = createContext<UnitContextData>({} as UnitContextData);
+import { UnitContext } from './unitContextDefinition';
+import type { TemperatureUnit } from './unitContextDefinition';
 
 const STORAGE_UNIT_KEY = '@climaApp:unit';
 
@@ -40,12 +32,4 @@ export function UnitProvider({ children }: { children: ReactNode }) {
       {children}
     </UnitContext.Provider>
   );
-}
-
-export function useUnit() {
-  const context = useContext(UnitContext);
-  if (!context) {
-    throw new Error('useUnit deve ser utilizado dentro de um UnitProvider');
-  }
-  return context;
 }
